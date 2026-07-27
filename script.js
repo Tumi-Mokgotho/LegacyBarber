@@ -39,6 +39,7 @@ const SHOP_WHATSAPP = "27796499879";
 // State
 let currentStep = 'form';
 let selectedTime = null;
+let bookedTimes = []; // Array to store booked time slots
 let formData = {
   name: '',
   phone: '',
@@ -88,12 +89,34 @@ function isFirestoreReady() {
   }
 }
 
+// Get booked times for a specific date
+async function getBookedTimes(date) {
+  try {
+    console.log('Fetching booked times for:', date);
+    const snapshot = await db.collection('bookings')
+      .where('date', '==', date)
+      .where('status', '==', 'confirmed')
+      .get();
+
+    const booked = [];
+    snapshot.forEach(doc => {
+      const data = doc.data();
+      booked.push(data.time);
+    });
+    
+    console.log('Booked times:', booked);
+    return booked;
+  } catch (error) {
+    console.error('Error fetching booked times:', error);
+    return [];
+  }
+}
+
 // Save booking to Firebase
 async function saveBookingToFirebase(bookingData) {
   try {
     console.log('Attempting to save booking:', bookingData);
     
-    // Check if Firestore is ready
     if (!isFirestoreReady()) {
       throw new Error('Firestore is not ready. Please check your Firebase configuration.');
     }
@@ -280,11 +303,17 @@ function closeModal() {
   document.body.style.overflow = '';
 }
 
-function renderFormStep() {
+async function renderFormStep() {
   const SERVICES_LIST = [
     "Fade", "Low Fade", "High Fade", "Buzz Cut",
     "Afro", "Dreadlocks", "Braids", "Mohawk", "Taper"
   ];
+
+  // Get selected date or use today
+  const selectedDate = formData.date || new Date().toISOString().slice(0, 10);
+  
+  // Fetch booked times for the selected date
+  bookedTimes = await getBookedTimes(selectedDate);
 
   modalBody.innerHTML = `
     <form id="bookingForm">
@@ -312,22 +341,44 @@ function renderFormStep() {
       <div class="form-group">
         <label>Pick a time</label>
         <div id="timeSlots" class="time-grid"></div>
+        <small style="font-size:0.6rem; color:var(--text-muted); display:block; margin-top:0.3rem;">
+          ⚡ Grayed out times are already booked
+        </small>
       </div>
       <button type="submit" class="btn-primary btn-full" id="confirmBtn">Confirm Booking →</button>
     </form>
   `;
 
+  // Render time slots
   const timeContainer = document.getElementById('timeSlots');
   TIMES.forEach(t => {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = `time-slot ${selectedTime === t ? 'selected' : ''}`;
+    const isBooked = bookedTimes.includes(t);
+    const isSelected = selectedTime === t;
+    
+    btn.className = `time-slot ${isSelected ? 'selected' : ''} ${isBooked ? 'booked' : ''}`;
     btn.textContent = t;
-    btn.onclick = () => {
-      selectedTime = t;
-      renderFormStep();
-    };
+    btn.disabled = isBooked;
+    
+    if (!isBooked) {
+      btn.onclick = () => {
+        selectedTime = t;
+        renderFormStep();
+      };
+    }
+    
     timeContainer.appendChild(btn);
+  });
+
+  // Add date change listener to refresh booked times
+  const dateInput = document.getElementById('modalDate');
+  dateInput.addEventListener('change', async (e) => {
+    const newDate = e.target.value;
+    formData.date = newDate;
+    selectedTime = null;
+    bookedTimes = await getBookedTimes(newDate);
+    renderFormStep();
   });
 
   const formEl = document.getElementById('bookingForm');
@@ -350,6 +401,17 @@ function renderFormStep() {
       return;
     }
 
+    // Check if the selected time is still available
+    const currentBookedTimes = await getBookedTimes(dateInput);
+    if (currentBookedTimes.includes(selectedTime)) {
+      alert('Sorry, this time slot has just been booked. Please select another time.');
+      confirmBtn.disabled = false;
+      confirmBtn.textContent = 'Confirm Booking →';
+      bookedTimes = currentBookedTimes;
+      renderFormStep();
+      return;
+    }
+
     formData = {
       name: nameInput,
       phone: phoneInput,
@@ -360,7 +422,6 @@ function renderFormStep() {
     try {
       console.log('Saving booking to Firebase...');
       
-      // Save to Firebase
       const docId = await saveBookingToFirebase({
         name: formData.name,
         phone: formData.phone,
@@ -371,7 +432,6 @@ function renderFormStep() {
 
       console.log('✅ Booking saved! ID:', docId);
 
-      // Send WhatsApp confirmations
       sendWhatsAppConfirmation({
         name: formData.name,
         phone: formData.phone,
@@ -393,7 +453,6 @@ function renderFormStep() {
       currentStep = 'done';
       renderDoneStep();
       
-      // Refresh bookings list
       setTimeout(() => {
         loadTodayBookings();
       }, 1000);
