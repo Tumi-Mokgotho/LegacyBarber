@@ -249,6 +249,27 @@ body.no-scroll {
     align-self: flex-start;
   }
 }
+/* Disabled/Booked Time Slots */
+.time-slot.booked {
+  background: var(--bg-surface);
+  border-color: var(--border-light);
+  color: var(--text-muted);
+  cursor: not-allowed;
+  opacity: 0.4;
+  text-decoration: line-through;
+}
+
+.time-slot.booked:hover {
+  border-color: var(--border-light);
+  transform: none;
+  box-shadow: none;
+}
+
+.time-slot.booked::after {
+  content: ' ❌';
+  font-size: 0.5rem;
+  opacity: 0.6;
+}
 /* Navigation - Desktop */
 .nav-links {
   display: none;
