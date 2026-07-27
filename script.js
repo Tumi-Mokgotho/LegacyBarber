@@ -11,8 +11,24 @@ const firebaseConfig = {
 };
 
 // Initialize Firebase
-firebase.initializeApp(firebaseConfig);
+try {
+  firebase.initializeApp(firebaseConfig);
+  console.log('Firebase initialized successfully!');
+} catch (error) {
+  console.error('Firebase initialization error:', error);
+}
+
+// Initialize Firestore with settings
 const db = firebase.firestore();
+
+// Enable offline persistence (optional but recommended)
+db.enablePersistence()
+  .then(() => {
+    console.log('Firestore persistence enabled');
+  })
+  .catch((err) => {
+    console.warn('Firestore persistence error:', err);
+  });
 
 // ===== DATA =====
 const TIMES = ["09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00"];
@@ -61,9 +77,27 @@ document.querySelectorAll('[data-close]').forEach(el => {
 
 // ===== FIREBASE FUNCTIONS =====
 
+// Check if Firestore is ready
+function isFirestoreReady() {
+  try {
+    const test = db.collection('test').doc('test');
+    return true;
+  } catch (error) {
+    console.error('Firestore not ready:', error);
+    return false;
+  }
+}
+
 // Save booking to Firebase
 async function saveBookingToFirebase(bookingData) {
   try {
+    console.log('Attempting to save booking:', bookingData);
+    
+    // Check if Firestore is ready
+    if (!isFirestoreReady()) {
+      throw new Error('Firestore is not ready. Please check your Firebase configuration.');
+    }
+
     const docRef = await db.collection('bookings').add({
       name: bookingData.name,
       phone: bookingData.phone,
@@ -73,10 +107,12 @@ async function saveBookingToFirebase(bookingData) {
       status: 'confirmed',
       createdAt: firebase.firestore.FieldValue.serverTimestamp()
     });
-    console.log('Booking saved with ID:', docRef.id);
+    
+    console.log('✅ Booking saved successfully! ID:', docRef.id);
     return docRef.id;
+    
   } catch (error) {
-    console.error('Error saving booking:', error);
+    console.error('❌ Error saving booking:', error);
     throw error;
   }
 }
@@ -87,6 +123,7 @@ async function loadTodayBookings() {
   if (!bookingsList) return;
 
   try {
+    console.log('Loading today\'s bookings...');
     const today = new Date().toISOString().slice(0, 10);
     
     const snapshot = await db.collection('bookings')
@@ -94,11 +131,13 @@ async function loadTodayBookings() {
       .orderBy('time')
       .get();
 
+    console.log('Bookings found:', snapshot.size);
+
     if (snapshot.empty) {
       bookingsList.innerHTML = `
         <div class="empty-state">
           <p style="color: var(--text-muted); text-align: center; padding: 2rem;">
-            No bookings for today. 
+            No bookings for today. 📅
           </p>
         </div>
       `;
@@ -138,8 +177,10 @@ async function loadTodayBookings() {
           });
           btn.textContent = newStatus;
           btn.className = `booking-status ${newStatus}`;
+          console.log('Status updated to:', newStatus);
         } catch (error) {
           console.error('Error updating status:', error);
+          alert('Error updating status. Please try again.');
         }
       });
     });
@@ -148,7 +189,8 @@ async function loadTodayBookings() {
     console.error('Error loading bookings:', error);
     bookingsList.innerHTML = `
       <p style="color: var(--text-muted); text-align: center; padding: 2rem;">
-        Error loading bookings. Please refresh.
+        ⚠️ Error loading bookings. Please check your Firebase configuration.
+        <br><small style="color: var(--text-muted);">${error.message}</small>
       </p>
     `;
   }
@@ -316,14 +358,18 @@ function renderFormStep() {
     };
 
     try {
+      console.log('Saving booking to Firebase...');
+      
       // Save to Firebase
-      await saveBookingToFirebase({
+      const docId = await saveBookingToFirebase({
         name: formData.name,
         phone: formData.phone,
         service: formData.service,
         date: formData.date,
         time: selectedTime
       });
+
+      console.log('✅ Booking saved! ID:', docId);
 
       // Send WhatsApp confirmations
       sendWhatsAppConfirmation({
@@ -348,11 +394,13 @@ function renderFormStep() {
       renderDoneStep();
       
       // Refresh bookings list
-      loadTodayBookings();
+      setTimeout(() => {
+        loadTodayBookings();
+      }, 1000);
 
     } catch (error) {
-      alert('Error saving booking. Please try again.');
-      console.error(error);
+      console.error('❌ Error:', error);
+      alert('❌ Error saving booking: ' + error.message + '\n\nPlease check your Firebase configuration and make sure Firestore is enabled in test mode.');
       confirmBtn.disabled = false;
       confirmBtn.textContent = 'Confirm Booking →';
     }
@@ -363,7 +411,7 @@ function renderDoneStep() {
   modalBody.innerHTML = `
     <div class="success-state">
       <i data-lucide="check-circle-2" class="check-icon"></i>
-      <h3 class="modal-title" style="font-size:1.8rem">Booking Confirmed! </h3>
+      <h3 class="modal-title" style="font-size:1.8rem">Booking Confirmed! ✅</h3>
       <p style="margin:1rem 0; color: var(--text-light);">
         <strong>${formData.service}</strong><br>
         ${new Date(formData.date).toDateString()} at <strong>${selectedTime}</strong>
@@ -393,6 +441,25 @@ modal?.addEventListener('click', (e) => {
 });
 
 // ===== INITIALIZE =====
+console.log('🚀 Initializing Legacy Barber...');
 attachServiceButtons();
 loadTodayBookings();
 lucide.createIcons();
+
+// Test Firebase connection
+(async function testFirebase() {
+  try {
+    console.log('🔍 Testing Firebase connection...');
+    const testDoc = await db.collection('test').doc('connection-test').set({
+      timestamp: firebase.firestore.FieldValue.serverTimestamp(),
+      message: 'Connection successful!'
+    });
+    console.log('✅ Firebase connection successful!');
+  } catch (error) {
+    console.error('❌ Firebase connection failed:', error);
+    console.log('⚠️ Please check:');
+    console.log('1. Your Firebase config is correct');
+    console.log('2. Firestore is enabled in your Firebase Console');
+    console.log('3. Firestore is in "test mode" for development');
+  }
+})();
